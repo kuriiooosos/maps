@@ -1,0 +1,121 @@
+local CAYO_CENTER = vector3(4700.0, -5145.0, 0.0)
+local CAYO_RADIUS = 2500.0
+local CHECK_INTERVAL = 2000
+local ZOOM_UPDATE_INTERVAL = 1000
+
+local RADAR_ZOOM_ON_FOOT = 900.0
+local RADAR_ZOOM_IN_VEHICLE = 1100.0
+
+local closeToCayo = false
+local cayoMinimapLoaded = false
+local lastRadarZoomMode = nil
+
+local function applyZoomPresets()
+    SetMapZoomDataLevel(0, 0.96, 0.9, 0.08, 0.0, 0.0)
+    SetMapZoomDataLevel(1, 1.6, 0.9, 0.08, 0.0, 0.0)
+    SetMapZoomDataLevel(2, 8.6, 0.9, 0.08, 0.0, 0.0)
+    SetMapZoomDataLevel(3, 12.3, 0.9, 0.08, 0.0, 0.0)
+    SetMapZoomDataLevel(4, 22.3, 0.9, 0.08, 0.0, 0.0)
+end
+
+local function refreshMinimap()
+    SetBigmapActive(true, false)
+    Wait(0)
+    SetBigmapActive(false, false)
+end
+
+local function updateRadarZoom(force)
+    local ped = PlayerPedId()
+    local mode = "foot"
+
+    if GetInteriorFromEntity(ped) ~= 0 then
+        mode = "interior"
+    elseif IsPedInAnyVehicle(ped, false) then
+        mode = "vehicle"
+    end
+
+    if not force and mode == lastRadarZoomMode then
+        return
+    end
+
+    lastRadarZoomMode = mode
+
+    if mode == "interior" then
+        return
+    end
+
+    SetRadarZoomPrecise(mode == "vehicle" and RADAR_ZOOM_IN_VEHICLE or RADAR_ZOOM_ON_FOOT)
+end
+
+local function setCayoMinimapState(state)
+    if cayoMinimapLoaded == state then
+        return
+    end
+
+    cayoMinimapLoaded = state
+    SetToggleMinimapHeistIsland(state)
+    refreshMinimap()
+    updateRadarZoom(true)
+end
+
+local function isCloseToCayo(coords)
+    local dx = coords.x - CAYO_CENTER.x
+    local dy = coords.y - CAYO_CENTER.y
+    return (dx * dx + dy * dy) <= (CAYO_RADIUS * CAYO_RADIUS)
+end
+
+CreateThread(function()
+    applyZoomPresets()
+    Wait(500)
+    refreshMinimap()
+    updateRadarZoom(true)
+end)
+
+CreateThread(function()
+    while true do
+        updateRadarZoom(false)
+        Wait(ZOOM_UPDATE_INTERVAL)
+    end
+end)
+
+CreateThread(function()
+    while true do
+        local ped = PlayerPedId()
+        local coords = GetEntityCoords(ped)
+
+        local isClose = isCloseToCayo(coords)
+
+        if isClose ~= closeToCayo then
+            closeToCayo = isClose
+            setCayoMinimapState(isClose)
+        end
+
+        Wait(CHECK_INTERVAL)
+    end
+end)
+
+CreateThread(function()
+    local interiorHash = GetHashKey("h4_fake_islandx")
+
+    while true do
+        local wait = 500
+
+        if IsPauseMenuActive() and not IsMinimapInInterior() then
+            if cayoMinimapLoaded then
+                setCayoMinimapState(false)
+            end
+
+            SetRadarAsExteriorThisFrame()
+            SetRadarAsInteriorThisFrame(interiorHash, 4700.0, -5145.0, 0.0, 0.0)
+
+            wait = 0
+
+        else
+            if closeToCayo then
+                setCayoMinimapState(true)
+            end
+        end
+
+        Wait(wait)
+    end
+end)
